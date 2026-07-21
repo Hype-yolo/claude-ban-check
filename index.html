@@ -168,7 +168,7 @@
   <!-- 层一：网络出口 -->
   <div class="panel s0">
     <div class="step"><span class="lemoji">🌐</span><h2>网络出口层</h2><span class="lv n" id="lv1"><span class="spin"></span></span></div>
-    <div class="note">🔎 本层会向 <b>ipwho.is</b> 查询你的出口 IP（含 IPv6）——<b>这是任何你访问的网站都能看到的公开信息</b>。除此之外本页不发送任何数据。</div>
+    <div class="note">🔎 本层会向 <b>ipwho.is</b> 查询你的出口 IP（含 IPv6）——<b>这是任何你访问的网站都能看到的公开信息</b>。除此之外本页不发送任何数据。<br><b>用了分流 / 策略路由？</b>这里测到的是「打开本站」这一次请求的出口，不一定等于 <code>claude.ai</code> / Claude Code 实际走的出口（如果你按域名分流，两者可能完全不同）——claude.ai 的真实出口以下方「终端深查」为准。</div>
     <div class="grid" id="ipGrid">
       <div class="metric wide"><div class="mk"><span>正在查询出口 IP…</span></div><div class="mv"><span class="spin"></span> 连接 ipwho.is</div></div>
     </div>
