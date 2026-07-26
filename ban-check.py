@@ -174,6 +174,28 @@ def classify_asn(text):
             return "res"
     return "unknown"
 
+def ip_reputation(ip, proxy):
+    """查第三方风控库对出口 IP 的实际判定（只读）。比 ASN 关键词推断权威。
+    风控厂商按段枚举代理/机房，租来的『住宅』段被指纹化后这里会先翻转。"""
+    try:
+        # 经代理链路首次 TLS 握手可能十几秒，超时给足，否则会误报查询失败
+        j = http_json(f"https://api.ipapi.is/?q={ip}", proxy=proxy, timeout=25)
+        if not j:
+            return {"error": "无响应"}
+        comp = j.get("company") or {}
+        asn = j.get("asn") or {}
+        return {
+            "is_datacenter": bool(j.get("is_datacenter")),
+            "is_proxy": bool(j.get("is_proxy")),
+            "is_vpn": bool(j.get("is_vpn")),
+            "is_abuser": bool(j.get("is_abuser")),
+            "company_type": (comp.get("type") or "").lower(),
+            "asn_type": (asn.get("type") or "").lower(),
+            "asn_org": asn.get("org") or comp.get("name") or "",
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
 # ───────────────────────── DNS 解析器 ─────────────────────────
 
 CN_DNS = {"114.114.114.114","114.114.115.115","223.5.5.5","223.6.6.6","119.29.29.29",
@@ -268,6 +290,26 @@ def main():
               + (f" · {g['city']}" if g['city'] else ""))
         print(f"   ASN/运营商: {g['isp'] or g['asn'] or '未知'}  [{asn_label}] {DIM}(ASN 关键词推断，供参考){R}")
         print(f"   IP 反推时区: {g['tzid'] or '未知'}")
+
+        # 风控库实际判定：比关键词推断权威，能覆盖它
+        rep = ip_reputation(g["ip"], proxy)
+        dc_hit = (asn_cls == "dc")
+        if rep.get("error"):
+            print(f"   风控库判定: {DIM}查询失败（{rep['error']}）—— 本项跳过，仍以上面的关键词推断为准{R}")
+        else:
+            def yn(v, bad_col=YEL):
+                return (bad_col + "是" + R) if v else (GRN + "否" + R)
+            print(f"   风控库判定: 机房={yn(rep['is_datacenter'])} 代理={yn(rep['is_proxy'])} "
+                  f"VPN={yn(rep['is_vpn'])} 滥用={yn(rep['is_abuser'], RED)}"
+                  f"  {DIM}(ipapi.is: company={rep['company_type'] or '?'}, asn={rep['asn_type'] or '?'}){R}")
+            if rep["is_datacenter"] or rep["is_proxy"] or rep["is_vpn"]:
+                dc_hit = True
+            elif rep["company_type"] in ("isp", "business") or rep["asn_type"] in ("isp", "business"):
+                dc_hit = False  # 风控库判成运营商，覆盖关键词误报
+            if rep["is_abuser"]:
+                print(f"   {dot('r')} {RED}该出口 IP 在滥用名单上{R} —— 说明这段被别人用坏过，换 IP")
+                verdicts.append("r")
+
         # 三角矛盾
         if g["cc"] == "CN":
             print(f"   {dot('r')} {RED}出口落在中国 —— 直接暴露在封锁地区{R}")
@@ -279,8 +321,8 @@ def main():
             if bad:
                 print(f"   {dot('r')} {RED}三角矛盾{R}：海外 IP({g['cc']}) 配 " + " + ".join(bad) + " —— 风控最爱抓这条")
                 verdicts.append("r")
-            elif asn_cls == "dc":
-                print(f"   {dot('y')} {YEL}出口疑似机房/VPN{R}（推断），时区语言已对齐；住宅 IP 更稳")
+            elif dc_hit:
+                print(f"   {dot('y')} {YEL}出口被判成机房/代理{R}，时区语言已对齐；原生住宅线路更稳")
                 verdicts.append("y")
             else:
                 print(f"   {dot('g')} {GRN}IP / 时区 / 语言 三者一致，干净的海外身份{R}")
